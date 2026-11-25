@@ -39,6 +39,31 @@
  *         modos, funciona bien y no hay necesidad de tocar codigo de la
  *         ISR de maxima prioridad sin una razon concreta.
  */
+/**
+ * @brief  Si el gatillo se presiono sin balas disponibles, muestra "Sin
+ *         balas" + parpadeo rojo (~2s, bloqueante) y deja lista la pantalla
+ *         de stats para cuando el caller la vuelva a dibujar.
+ * @return true si se manejo un aviso (el caller debe refrescar sus propios
+ *         ticks de pantalla, ya que esto bloqueo un par de segundos).
+ */
+static bool gatillo_sin_balas_si_pendiente(void) {
+    if (!gatillo_sin_balas_pendiente) { return false; }
+    gatillo_sin_balas_pendiente = false;
+
+    Log_Print("GATILLO", "Disparo sin balas -- descartado");
+
+    ssd1306_clearDisplay();
+    ssd1306_setTextSize(1U);
+    ssd1306_setTextColor(WHITE);
+    ssd1306_printCentered("Sin balas", 12, &Font5x7);
+    ssd1306_display();
+
+    SecuenciasLED_SinBalas();
+
+    Exercise_DrawStatsPage();
+    return true;
+}
+
 static void gatillo_log_si_pendiente(void) {
     if (gatillo_disparo_pendiente_log) {
         gatillo_disparo_pendiente_log = false;
@@ -403,6 +428,7 @@ static bool ExerciseTask_ProcesarMasterCmd(ExercicioFinMotivo_e *motivo) {
 
     switch (cmd) {
         case MASTER_CMD_DEAD:
+            SecuenciasLED_Muerte();
             *motivo = ExerciseTask_EsperarResultado("HAS MUERTO", "X  X");
             break;
         case MASTER_CMD_TIME_UP:
@@ -480,6 +506,16 @@ static void ExerciseTask(void *argument) {
 
                 gatillo_log_si_pendiente();
 
+                if (gatillo_sin_balas_si_pendiente()) {
+                    /* El aviso bloqueo ~2s y ya redibujo la pantalla de
+                     * stats -- reinicia los ticks de pantalla para no
+                     * alternar de inmediato encima de lo que acabamos de
+                     * mostrar. */
+                    pantalla_stats       = true;
+                    tick_inicio_pantalla = HAL_GetTick();
+                    tick_refresh_stats   = HAL_GetTick();
+                }
+
                 if (s_dscon_en_ejercicio) { motivo = EXFIN_DSCON; break; }
                 if (ExerciseTask_ProcesarMasterCmd(&motivo)) { break; }
 
@@ -491,7 +527,19 @@ static void ExerciseTask(void *argument) {
                     break;  /* fin normal, tiempo agotado */
                 }
 
-                if ((HAL_GetTick() - tick_inicio_pantalla) >= EXERCISE_PANTALLA_MS) {
+                /* Sin balas (ammo==0): la pantalla se queda fija en stats
+                 * (balas/vidas/bateria) -- ya no alterna con equipo/jugador,
+                 * pero sigue refrescando la bateria cada 1s (25-nov-2026). */
+                if (g_exercise_data.ammo == 0U) {
+                    if (!pantalla_stats) {
+                        pantalla_stats = true;
+                        Exercise_DrawStatsPage();
+                    }
+                    if ((HAL_GetTick() - tick_refresh_stats) >= EXERCISE_REFRESH_STATS_MS) {
+                        tick_refresh_stats = HAL_GetTick();
+                        Exercise_DrawStatsPage();
+                    }
+                } else if ((HAL_GetTick() - tick_inicio_pantalla) >= EXERCISE_PANTALLA_MS) {
                     tick_inicio_pantalla = HAL_GetTick();
                     pantalla_stats = !pantalla_stats;
                     if (pantalla_stats) {

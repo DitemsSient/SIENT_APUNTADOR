@@ -190,6 +190,7 @@ void Tx_IR_SendCalibration(void) {
 }
 
 volatile bool gatillo_disparo_pendiente_log = false;
+volatile bool gatillo_sin_balas_pendiente = false;
 
 /* Contadores de diagnostico temporal -- para ver si la ISR entra y si el
  * antirrebote esta descartando disparos legitimos. Se imprimen junto al log. */
@@ -236,19 +237,22 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
         if (laser_calibration_mode) {
             /* Calibrar: solo apuntar, no gasta balas. */
             Tx_IR_SendCalibration();
+            gatillo_disparos_enviados++;
+            gatillo_disparo_pendiente_log = true;
+        } else if (g_exercise_data.ammo == 0U) {
+            /* Sin balas: no se dispara el laser ni cuenta como disparo --
+             * solo se avisa a ExerciseTask para que muestre el mensaje y
+             * el parpadeo rojo (diferido, la ISR no puede tocar el OLED). */
+            gatillo_sin_balas_pendiente = true;
         } else {
             /* Ejercicio real: frame con orden+lora (p.ej. orden=1,lora=2
-             * -> bytes {0x01,0x02}), y SI descuenta bala (tope en 0). */
+             * -> bytes {0x01,0x02}), y SI descuenta bala. */
             uint8_t frame[2] = { g_exercise_data.orden, g_exercise_data.lora };
             Tx_IR_SendFrame(frame, 2U);
+            g_exercise_data.ammo--;
 
-            if (g_exercise_data.ammo > 0U) {
-                g_exercise_data.ammo--;
-            }
+            gatillo_disparos_enviados++;
+            gatillo_disparo_pendiente_log = true;
         }
-
-        gatillo_disparos_enviados++;
-
-        gatillo_disparo_pendiente_log = true;
     }
 }

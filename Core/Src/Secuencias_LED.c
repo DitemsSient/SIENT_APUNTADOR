@@ -93,6 +93,20 @@ void SecuenciasLED_FinDetenido(void)
     LedRGB_Blink(RGB_RED, 5U, 400U, 400U);
 }
 
+void SecuenciasLED_SinBalas(void)
+{
+    /* ~2s total, igual que el tiempo que se muestra el mensaje "Sin balas"
+     * en pantalla (ver ExerciseTask, 25-nov-2026). */
+    LedRGB_Blink(RGB_RED, 4U, 250U, 250U);
+}
+
+void SecuenciasLED_Muerte(void)
+{
+    /* Igual a Leds_ParpadeoMuerto() de Sensores (LEDS_MUERTO_COUNT=3,
+     * LEDS_MUERTO_MS=600, 22-oct-2026). */
+    LedRGB_Blink(RGB_RED, 3U, 600U, 600U);
+}
+
 void SecuenciasLED_FinGanaste(void)
 {
     Led_Alternar2(RGB_GREEN, RGB_BLUE, 5U, 400U);

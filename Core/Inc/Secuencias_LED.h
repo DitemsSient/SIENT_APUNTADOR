@@ -113,6 +113,20 @@ void SecuenciasLED_FinPorDesconexion(void);
 void SecuenciasLED_FinDetenido(void);
 
 /**
+ * @brief  Se presiono el gatillo sin balas disponibles durante un Ejercicio.
+ * @note   Bloqueante (~2 s total). Rojo parpadeando cada 250ms, 4 veces.
+ *         LED queda apagado.
+ */
+void SecuenciasLED_SinBalas(void);
+
+/**
+ * @brief  Nos quedamos sin vidas, el ejercicio sigue para los demas ($DEAD).
+ * @note   Bloqueante (~3.6 s total). Rojo parpadeando cada 600ms, 3 veces.
+ *         LED queda apagado. Igual a Leds_ParpadeoMuerto() de Sensores.
+ */
+void SecuenciasLED_Muerte(void);
+
+/**
  * @brief  Secuencia de fin de ejercicio ganado ($END_WIN).
  * @note   Bloqueante (~4 s total). Alterna verde/azul cada 400ms, 5 veces
  *         cada color. LED queda apagado.

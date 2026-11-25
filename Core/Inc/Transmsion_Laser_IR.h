@@ -89,6 +89,13 @@ extern volatile bool ejercicio_disparo_habilitado;
 
 extern volatile bool gatillo_disparo_pendiente_log;
 
+/* Bandera puesta en alto por la ISR del gatillo cuando se presiono sin
+ * balas disponibles (ammo==0) durante un Ejercicio real -- no dispara el
+ * laser. ExerciseTask la revisa cada ciclo para mostrar "Sin balas" +
+ * parpadeo rojo, y la vuelve a bajar. */
+
+extern volatile bool gatillo_sin_balas_pendiente;
+
 /* Contadores de diagnostico temporal (ver Transmision_Laser_IR.c) */
 
 extern volatile uint32_t gatillo_isr_entradas;
