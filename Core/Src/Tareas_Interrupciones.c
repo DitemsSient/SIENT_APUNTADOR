@@ -178,38 +178,15 @@ static void MenuTask(void *argument) {
 
 #define LUZ_MUX_TASK_PERIOD_MS   20000U
 
-/* Umbrales de lux para los escalones intermedios (ajustables por prueba).
- * Rango ampliado a todo lo que reporta el sensor en esta tarjeta (0-4000
- * lux aprox). CONFIRMADO con datos reales: < 40 lux -> 810k. El resto de
- * la escalera (100/250/600/1500) es provisional, pendiente de afinar. */
-#define LUZ_UMBRAL_1500_LUX      1500.0f
-#define LUZ_UMBRAL_600_LUX        600.0f
-#define LUZ_UMBRAL_250_LUX        250.0f
-#define LUZ_UMBRAL_100_LUX        100.0f
-#define LUZ_UMBRAL_40_LUX          40.0f  /* CONFIRMADO: < 40 lux -> 810k */
-
-/* Tabla canal->resistencia, ordenada de MAYOR a MENOR potencia (resistencia
- * ascendente), segun medicion real en la tarjeta -- NO coincide con el
- * comentario generico de Multiplexor_CD4051B.h (ese es del proyecto de
- * referencia). MUX_CHANNEL_3 deberia ser 45k pero quedo soldada una de
- * 810k por error de fabricacion (ver Pendientes.md); se reutiliza aqui
- * como el escalon de "casi sin luz" ya que de facto es la resistencia
- * mas alta disponible en la tarjeta. */
+/* Resistencia real por canal, segun medicion en la tarjeta -- NO coincide
+ * con el comentario generico de Multiplexor_CD4051B.h (ese es del proyecto
+ * de referencia). MUX_CHANNEL_3 deberia ser 45k pero quedo soldada una de
+ * 810k por error de fabricacion (ver Pendientes.md); se reutiliza como el
+ * escalon de menor potencia disponible en la tarjeta (ver s_ambiente_tabla). */
 typedef struct {
     mux_channel_t channel;
     uint32_t      resistencia_ohm;
 } MuxLuzEntry_t;
-
-static const MuxLuzEntry_t s_mux_luz_tabla[] = {
-    { MUX_CHANNEL_7,  10000U },  /* ambos canales saturados (sol directo) */
-    { MUX_CHANNEL_6,  15000U },  /* un canal saturado                     */
-    { MUX_CHANNEL_5,  20000U },  /* lux >= 1500                           */
-    { MUX_CHANNEL_4,  30000U },  /* lux >= 600                            */
-    { MUX_CHANNEL_2,  51000U },  /* lux >= 250                            */
-    { MUX_CHANNEL_1, 100000U },  /* lux >= 100                            */
-    { MUX_CHANNEL_0, 150000U },  /* lux >= 40                             */
-    { MUX_CHANNEL_3, 810000U },  /* lux < 40 -- deberia ser 45k, ver arriba */
-};
 
 static osThreadId_t s_luzMuxTaskHandle;
 static const osThreadAttr_t s_luzMuxTask_attr = {
@@ -218,49 +195,80 @@ static const osThreadAttr_t s_luzMuxTask_attr = {
     .priority   = (osPriority_t)osPriorityNormal,
 };
 
-/**
- * @brief  Decide el indice de s_mux_luz_tabla segun saturacion y lux.
+/* ===========================================================================
+ *  AmbienteMux -- seleccion MANUAL del canal del Mux_Laser (pantalla de
+ *  Ejercicio, "Modo"). Reusa el tipo MuxLuzEntry_t -- AMBIENTE_INT_OSCURO
+ *  reutiliza el unico punto CONFIRMADO en hardware real (MUX_CHANNEL_3 =
+ *  810k, soldada por error de fabricacion, ver Pendientes.md). El resto de
+ *  canales por ambiente son un punto de partida, pendiente de afinar con
+ *  pruebas de alcance/rebote por ambiente (29-nov-2026).
+ * ===========================================================================
  */
-static uint8_t LuzMux_SeleccionarIndice(bool ch0_sat, bool ch1_sat, float lux) {
-    if (ch0_sat && ch1_sat)          { return 0U; }
-    if (ch0_sat || ch1_sat)          { return 1U; }
-    if (lux >= LUZ_UMBRAL_1500_LUX)  { return 2U; }
-    if (lux >= LUZ_UMBRAL_600_LUX)   { return 3U; }
-    if (lux >= LUZ_UMBRAL_250_LUX)   { return 4U; }
-    if (lux >= LUZ_UMBRAL_100_LUX)   { return 5U; }
-    if (lux >= LUZ_UMBRAL_40_LUX)    { return 6U; }
-    return 7U;
+
+static const MuxLuzEntry_t s_ambiente_tabla[AMBIENTE_TOTAL] = {
+    [AMBIENTE_EXT_SOLEADO] = { MUX_CHANNEL_7,  10000U },
+    [AMBIENTE_EXT_NUBLADO] = { MUX_CHANNEL_5,  20000U },
+    [AMBIENTE_EXT_OSCURO]  = { MUX_CHANNEL_1, 100000U },
+    [AMBIENTE_INT_BLANCO]  = { MUX_CHANNEL_2,  51000U },
+    [AMBIENTE_INT_OSCURO]  = { MUX_CHANNEL_3, 810000U },
+};
+
+static const char *s_ambiente_nombre_corto[AMBIENTE_TOTAL] = {
+    [AMBIENTE_EXT_SOLEADO] = "Ext.Sol",
+    [AMBIENTE_EXT_NUBLADO] = "Ext.Nub",
+    [AMBIENTE_EXT_OSCURO]  = "Ext.Osc",
+    [AMBIENTE_INT_BLANCO]  = "Int.Bco",
+    [AMBIENTE_INT_OSCURO]  = "Int.Osc",
+};
+
+static const char *s_ambiente_nombre_largo[AMBIENTE_TOTAL] = {
+    [AMBIENTE_EXT_SOLEADO] = "Ext Soleado",
+    [AMBIENTE_EXT_NUBLADO] = "Ext Nublado",
+    [AMBIENTE_EXT_OSCURO]  = "Ext Oscuro",
+    [AMBIENTE_INT_BLANCO]  = "Int Blanco",
+    [AMBIENTE_INT_OSCURO]  = "Int Oscuro",
+};
+
+static AmbienteModo_e s_ambiente_actual = AMBIENTE_INT_BLANCO;
+
+void AmbienteMux_SetModo(AmbienteModo_e modo) {
+    if (modo >= AMBIENTE_TOTAL) { return; }
+
+    MUX_SelectChannel(&Mux_Laser, s_ambiente_tabla[modo].channel);
+    s_ambiente_actual = modo;
+
+    Log_Printf("AMBIENTE", "%s -> canal=%u R=%luOhm",
+               s_ambiente_nombre_largo[modo],
+               (unsigned)s_ambiente_tabla[modo].channel,
+               (unsigned long)s_ambiente_tabla[modo].resistencia_ohm);
+}
+
+AmbienteModo_e AmbienteMux_GetModoActual(void) {
+    return s_ambiente_actual;
+}
+
+const char *AmbienteMux_GetNombreCorto(AmbienteModo_e modo) {
+    return (modo < AMBIENTE_TOTAL) ? s_ambiente_nombre_corto[modo] : "?";
+}
+
+const char *AmbienteMux_GetNombreLargo(AmbienteModo_e modo) {
+    return (modo < AMBIENTE_TOTAL) ? s_ambiente_nombre_largo[modo] : "?";
 }
 
 /**
- * @brief  Lee el TSL2571, elige el canal del Mux, lee el nivel de bateria y
- *         actualiza g_exercise_data.lvBatery -- todo cada LUZ_MUX_TASK_PERIOD_MS.
- *         Bloqueante con osDelay, sin prisa. Se aprovecha este ciclo para la
- *         bateria y asi no crear una tarea aparte solo para eso.
+ * @brief  Lee el nivel de bateria y actualiza g_exercise_data.lvBatery cada
+ *         LUZ_MUX_TASK_PERIOD_MS. Bloqueante con osDelay, sin prisa.
+ * @note   Ya NO ajusta el canal del Mux_Laser por su cuenta -- desde que se
+ *         agrego la seleccion manual de ambiente (pantalla Ejercicio, "Modo",
+ *         ver AmbienteMux_SetModo arriba), el canal lo decide unicamente el
+ *         usuario. El nombre de la tarea/el periodo se dejan igual porque
+ *         sigue siendo el ciclo que lee la bateria, aunque ya no toque luz
+ *         ni mux (29-nov-2026).
  */
 static void LuzMuxTask(void *argument) {
     (void)argument;
 
     for (;;) {
-        float lux = 0.0f;
-        TSL2571_RawData_t raw = {0};
-
-        if (TSL2571_ReadLux(&SensorLuz, 1U, 50U, &lux, &raw) == HAL_OK) {
-            const uint16_t maxCnt = TSL2571_MaxCount(SensorLuz.atime);
-            bool ch0_sat = raw.ch0 >= (maxCnt - 2U);
-            bool ch1_sat = raw.ch1 >= (maxCnt - 2U);
-
-            uint8_t idx = LuzMux_SeleccionarIndice(ch0_sat, ch1_sat, lux);
-            MUX_SelectChannel(&Mux_Laser, s_mux_luz_tabla[idx].channel);
-
-            Log_Printf("MUXLUZ", "CH0=%u CH1=%u Lux=%.1f -> canal=%u R=%luOhm",
-                       raw.ch0, raw.ch1, lux,
-                       (unsigned)s_mux_luz_tabla[idx].channel,
-                       (unsigned long)s_mux_luz_tabla[idx].resistencia_ohm);
-        } else {
-            Log_Print("MUXLUZ", "Error leyendo TSL2571");
-        }
-
         /* Bateria: sin modulo conectado (banco de pruebas) is_ready sale en
          * 0 y se deja g_exercise_data.lvBatery como estaba (100 por defecto,
          * ver Inicializacion.c) en vez de pisarlo con basura. */

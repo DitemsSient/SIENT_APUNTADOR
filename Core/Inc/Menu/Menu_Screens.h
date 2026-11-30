@@ -99,9 +99,12 @@ void Screen_Programming_OnButton(Menu_Handle_t *h, MenuButton_e btn);
 typedef enum {
     EX_NO_BT         = 0,   /**< Bt status + Preview/Calibrar/Salir    */
     EX_PREVIEW       = 1,   /**< Bitmap preview (auto-return)          */
-    EX_CALIBRAR      = 2,   /**< Modo calibración activo               */
+    EX_CALIBRAR      = 2,   /**< Submenu: ambiente activo + Disparar/Modo/Salir */
     EX_WAITING       = 3,   /**< Bitmap + "Esperando..."               */
-    EX_ACTIVE        = 4    /**< HUD: lives, ammo, battery             */
+    EX_ACTIVE        = 4,   /**< HUD: lives, ammo, battery             */
+    EX_MODO_SELECT   = 5,   /**< Lista de ambientes (AmbienteModo_e) + Cancelar */
+    EX_MODO_SPLASH   = 6,   /**< "Modo X seleccionado" (auto-return)   */
+    EX_CAL_DISPARO   = 7    /**< "Calibrar / Disparo" activo (ex EX_CALIBRAR) */
 } ExSubState_e;
 
 void Screen_Exercise_Draw(Menu_Handle_t *h);
@@ -120,5 +123,19 @@ void Exercise_DrawStatsPage(void);
  *         usada tambien por ExerciseTask.
  */
 void Exercise_DrawTeamPage(void);
+
+/* ========================  BATTERY  ======================================= */
+
+/** @brief Sub-states for the Battery screen. */
+typedef enum {
+    BATTERY_MENU         = 0,   /**< Nivel 1: Mira / Sensores / Salir        */
+    BATTERY_MIRA         = 1,   /**< Muestra % de Mira (BatGauge) + Salir    */
+    BATTERY_SENS_NO_BT   = 2,   /**< "Bluetooth / No conectado" splash 3s    */
+    BATTERY_SENS_ESPERANDO = 3, /**< Envio $BAT_SN\r, espera $ACKBAT_SN<pct>\r */
+    BATTERY_SENS_SHOW    = 4    /**< Muestra % de Sensores (real o "Error") + Salir */
+} BatterySubState_e;
+
+void Screen_Battery_Draw(Menu_Handle_t *h);
+void Screen_Battery_OnButton(Menu_Handle_t *h, MenuButton_e btn);
 
 #endif /* MENU_SCREENS_H */

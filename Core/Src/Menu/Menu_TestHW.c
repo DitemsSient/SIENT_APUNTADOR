@@ -60,7 +60,7 @@ extern Bt_Handle_t     Bluetooth;
 #define TESTHW_COMPLETED        5U  /* "Completado" 2 s — regresa al menú             */
 #define TESTHW_AUTOTEST_START   6U  /* Autotest: secuencia bloqueante completa         */
 #define TESTHW_SENSORES_NO_BT  7U  /* "Bluetooth / No conectado" splash 3 s           */
-#define TESTHW_SENS_ESPERANDO  8U  /* "Esperando..." — sends $TEST\r, waits response  */
+#define TESTHW_SENS_ESPERANDO  8U  /* "Esperando..." — sends $TEST_HW\r, waits response */
 #define TESTHW_SENS_SHOWING    9U  /* Showing sensor results one by one                */
 #define TESTHW_SENS_MANUAL_ACT 10U /* Activating manual device (BUZ/RGB) via BT        */
 #define TESTHW_SENS_MANUAL_CFM 11U /* Waiting user confirm SI/NO                       */
@@ -619,7 +619,7 @@ void Screen_TestHW_OnButton(Menu_Handle_t *h, MenuButton_e btn)
                         break;
                     case 1U:  /* Sensores */
                         if (h->bt_connected) {
-                            sens_send_cmd("TEST");
+                            sens_send_cmd("TEST_HW");
                             h->sub_state    = TESTHW_SENS_ESPERANDO;
                             h->splash_tick  = HAL_GetTick();
                             h->needs_redraw = true;

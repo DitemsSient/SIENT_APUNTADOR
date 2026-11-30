@@ -21,6 +21,7 @@
 #include "LedRGB.h"
 #include "Logger.h"
 #include "usb_device.h"
+#include "Tareas_Interrupciones.h"
 
 /* ======================  EXTERNAL HAL HANDLES  ============================ */
 
@@ -313,11 +314,12 @@ void Inicializacion_Run(void) {
 #endif
 
 #if INIT_MULTIPLEXOR_ENABLE
-    /* Canal inicial de arranque -- LuzMuxTask (Tareas_Interrupciones.c) lo
-     * reajusta cada 5s segun la luz ambiental en cuanto arranca el RTOS. */
+    /* Ambiente inicial de arranque -- queda en AMBIENTE_INT_BLANCO (default)
+     * hasta que el usuario elija otro desde la pantalla de Ejercicio, "Modo"
+     * (ver AmbienteMux_SetModo en Tareas_Interrupciones.c). */
     Diagnostico.multiplexor = (MUX_Init(&Mux_Laser) == MUX_OK);
-    Diagnostico.multiplexor = (MUX_SelectChannel(&Mux_Laser, MUX_CHANNEL_6) == MUX_OK) && Diagnostico.multiplexor;
-    Log_Print("MUX", "Multiplexor inicializado en canal 6 (valor inicial)");
+    AmbienteMux_SetModo(AMBIENTE_INT_BLANCO);
+    Log_Print("MUX", "Multiplexor inicializado en ambiente Int.Bco (default)");
     Log_NewLine();
     HAL_Delay(500U);
 #endif

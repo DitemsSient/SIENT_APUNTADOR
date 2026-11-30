@@ -1,17 +1,22 @@
 /**
  * @file    Menu_Exercise.c
- * @brief   Exercise screen — BT status, preview, calibration mode.
+ * @brief   Exercise screen — BT status, preview, ambiente/calibration mode.
  *
  * @details Flow:
- *          - EX_NO_BT: header "Bt Cnet" / "Bt NO Cnet" + Preview / Md Calibrar / Salir
+ *          - EX_NO_BT: header "Bt Cnet" / "Bt NO Cnet" + Preview / Calibrar / Salir
  *          - EX_PREVIEW: no bloqueante, 2 vueltas balas/vidas (3s) + equipo/jugador (3s) → EX_NO_BT
- *          - EX_CALIBRAR: "Calibra tu / arma" with lines, Salir option → EX_NO_BT
+ *          - EX_CALIBRAR: submenu -- ambiente activo (2 lineas, igual que antes
+ *            "Calibrar/Arma") + selector de 1 renglon Disparar/Modo/Salir
+ *            (NAVIGATE cicla, ENTER confirma) → EX_CAL_DISPARO / EX_MODO_SELECT / EX_NO_BT
+ *          - EX_CAL_DISPARO: "Calibrar / Disparo" con lineas, Salir → EX_CALIBRAR
+ *          - EX_MODO_SELECT: lista de ambientes (AmbienteModo_e) + Cancelar → AmbienteMux_SetModo() → EX_MODO_SPLASH
+ *          - EX_MODO_SPLASH: "Modo X" (~1.5s, no bloqueante) → EX_CALIBRAR
  *          - EX_WAITING: bitmap + "Esperando..." (awaits LoRa)
  *          - EX_ACTIVE: static HUD with lives/ammo
  *
  * @date    June 26, 2026
  * @author  César Pérez
- * @version 2.0.0
+ * @version 2.2.0
  */
 
 #include "Menu/Menu_Screens.h"
@@ -19,8 +24,10 @@
 #include "Display_Oled/Display_Fonts.h"
 #include "Display_Oled/Display_Bitmaps.h"
 #include "Transmsion_Laser_IR.h"
+#include "Tareas_Interrupciones.h"
 #include "Inicializacion.h"
 #include <stdio.h>
+#include <string.h>
 #include <ctype.h>
 
 extern bool laser_calibration_mode;
@@ -38,6 +45,45 @@ static const char *ex_opts[EX_MENU_OPTS] = {
 static uint8_t ex_offset = 0U;
 
 #define EX_VISIBLE_ITEMS    3U
+
+/* Submenu de EX_CALIBRAR: 1 solo renglon visible, NAVIGATE cicla entre los 3. */
+#define EX_CAL_OPTS   3U
+static const char *ex_cal_opts[EX_CAL_OPTS] = {
+    "Disparar",
+    "Modo",
+    "Salir"
+};
+
+/* Lista de EX_MODO_SELECT: los AMBIENTE_TOTAL ambientes + 1 renglon "Cancelar" */
+#define EX_MODO_LIST_ITEMS   ((uint8_t)AMBIENTE_TOTAL + 1U)
+#define EX_MODO_SPLASH_MS    1500U
+
+static uint8_t        modo_offset = 0U;
+static AmbienteModo_e  s_modo_recien_elegido = AMBIENTE_INT_BLANCO;
+
+/**
+ * @brief  Parte "Ext Soleado" (siempre 2 palabras) en txt1/txt2 para el
+ *         layout de 2 lineas centradas (usado por EX_CALIBRAR y EX_MODO_SPLASH).
+ * @param  txt1/txt2  Buffers de salida, ya reservados por el caller.
+ * @param  cap        Capacidad de cada buffer (incluye el '\0').
+ */
+static void Ambiente_PartirNombre(const char *nombre, char *txt1, char *txt2, size_t cap)
+{
+    const char *espacio = strchr(nombre, ' ');
+
+    if (espacio != NULL) {
+        size_t len1 = (size_t)(espacio - nombre);
+        if (len1 >= cap) { len1 = cap - 1U; }
+        memcpy(txt1, nombre, len1);
+        txt1[len1] = '\0';
+        strncpy(txt2, espacio + 1, cap - 1U);
+        txt2[cap - 1U] = '\0';
+    } else {
+        strncpy(txt1, nombre, cap - 1U);
+        txt1[cap - 1U] = '\0';
+        txt2[0] = '\0';
+    }
+}
 
 void Screen_Exercise_ResetScroll(void) { ex_offset = 0U; }
 
@@ -273,8 +319,46 @@ void Screen_Exercise_Draw(Menu_Handle_t *h)
     }
 
     case EX_CALIBRAR: {
+        /* Cabecera: ambiente activo en 2 lineas con bordes, igual que el
+         * viejo "Calibrar/Arma". Debajo, un selector de 1 renglon (NAVIGATE
+         * cicla Disparar/Modo/Salir, ENTER confirma) -- no cabe una lista
+         * de 3 lineas completa en 32px junto con la cabecera. */
+        char txt1[12];
+        char txt2[12];
+        Ambiente_PartirNombre(AmbienteMux_GetNombreLargo(AmbienteMux_GetModoActual()),
+                               txt1, txt2, sizeof(txt1));
+
+        uint16_t w1 = ssd1306_getStringWidth(txt1, &Font5x7);
+        uint16_t w2 = ssd1306_getStringWidth(txt2, &Font5x7);
+        uint16_t max_w = (w1 > w2) ? w1 : w2;
+
+        int16_t lx1 = ((int16_t)MENU_SCREEN_W - (int16_t)max_w) / 2;
+        int16_t lx2 = lx1 + (int16_t)max_w;
+
+        int16_t y1 = 4;
+        int16_t y2 = y1 + (int16_t)Font5x7.height + 1;
+
+        int16_t line_top = y1 - 2;
+        int16_t line_bot = y2 + (int16_t)Font5x7.height + 1;
+
+        ssd1306_drawLine(lx1, line_top, lx2, line_top, WHITE);
+
+        ssd1306_setCursor(((int16_t)MENU_SCREEN_W - (int16_t)w1) / 2, y1);
+        ssd1306_print(txt1, &Font5x7);
+        ssd1306_setCursor(((int16_t)MENU_SCREEN_W - (int16_t)w2) / 2, y2);
+        ssd1306_print(txt2, &Font5x7);
+
+        ssd1306_drawLine(lx1, line_bot, lx2, line_bot, WHITE);
+
+        ssd1306_setCursor(0, 23);
+        ssd1306_print("> ", &Font5x7);
+        ssd1306_print(ex_cal_opts[h->selected % EX_CAL_OPTS], &Font5x7);
+        break;
+    }
+
+    case EX_CAL_DISPARO: {
         const char *txt1 = "Calibrar";
-        const char *txt2 = "Arma";
+        const char *txt2 = "Disparo";
 
         uint16_t w1 = ssd1306_getStringWidth(txt1, &Font5x7);
         uint16_t w2 = ssd1306_getStringWidth(txt2, &Font5x7);
@@ -318,6 +402,66 @@ void Screen_Exercise_Draw(Menu_Handle_t *h)
         HUD_DrawBigNumber(HUDACT_COL1_X, (int16_t)HUDACT_COL_W, 0, g_exercise_data.ammo);
         HUD_DrawBigNumber(HUDACT_COL2_X, (int16_t)HUDACT_COL_W, 4, g_exercise_data.lives);
         break;
+
+    case EX_MODO_SELECT: {
+        ssd1306_setCursor(0, 0);
+        ssd1306_print("Modo:", &Font5x7);
+
+        uint8_t end = modo_offset + EX_VISIBLE_ITEMS - 1U;
+        if (end > EX_MODO_LIST_ITEMS) { end = EX_MODO_LIST_ITEMS; }
+
+        for (uint8_t i = modo_offset; i < end; i++) {
+            int16_t y = (int16_t)((i - modo_offset + 1U) * MENU_LINE_H);
+            ssd1306_setCursor(0, y);
+            ssd1306_print((i == h->selected) ? "> " : "  ", &Font5x7);
+
+            if (i < (uint8_t)AMBIENTE_TOTAL) {
+                ssd1306_print(AmbienteMux_GetNombreCorto((AmbienteModo_e)i), &Font5x7);
+            } else {
+                ssd1306_print("Cancelar", &Font5x7);
+            }
+        }
+        break;
+    }
+
+    case EX_MODO_SPLASH: {
+        /* Nombre completo son siempre dos palabras ("Ext Soleado", etc.) --
+         * se parte en el espacio para mostrarlo en 2 lineas, igual que
+         * EX_CALIBRAR. No bloqueante: se redibuja hasta que pase el tiempo. */
+        char txt1[12];
+        char txt2[12];
+        Ambiente_PartirNombre(AmbienteMux_GetNombreLargo(s_modo_recien_elegido),
+                               txt1, txt2, sizeof(txt1));
+
+        uint16_t w1 = ssd1306_getStringWidth(txt1, &Font5x7);
+        uint16_t w2 = ssd1306_getStringWidth(txt2, &Font5x7);
+        uint16_t max_w = (w1 > w2) ? w1 : w2;
+
+        int16_t lx1 = ((int16_t)MENU_SCREEN_W - (int16_t)max_w) / 2;
+        int16_t lx2 = lx1 + (int16_t)max_w;
+
+        int16_t y1 = 4;
+        int16_t y2 = y1 + (int16_t)Font5x7.height + 1;
+
+        int16_t line_top = y1 - 2;
+        int16_t line_bot = y2 + (int16_t)Font5x7.height + 1;
+
+        ssd1306_drawLine(lx1, line_top, lx2, line_top, WHITE);
+
+        ssd1306_setCursor(((int16_t)MENU_SCREEN_W - (int16_t)w1) / 2, y1);
+        ssd1306_print(txt1, &Font5x7);
+        ssd1306_setCursor(((int16_t)MENU_SCREEN_W - (int16_t)w2) / 2, y2);
+        ssd1306_print(txt2, &Font5x7);
+
+        ssd1306_drawLine(lx1, line_bot, lx2, line_bot, WHITE);
+
+        if ((HAL_GetTick() - h->splash_tick) >= EX_MODO_SPLASH_MS) {
+            h->sub_state = (uint8_t)EX_CALIBRAR;
+            h->selected  = 1U;   /* vuelve apuntando a "Modo" */
+        }
+        h->needs_redraw = true;
+        break;
+    }
     }
 
     ssd1306_display();
@@ -347,9 +491,9 @@ void Screen_Exercise_OnButton(Menu_Handle_t *h, MenuButton_e btn)
                     h->selected     = 0U;
                     h->needs_redraw = true;
                     break;
-                case 1U:    /* Md Calibrar */
-                    laser_calibration_mode = true;
+                case 1U:    /* Calibrar */
                     h->sub_state    = (uint8_t)EX_CALIBRAR;
+                    h->selected     = 0U;
                     h->needs_redraw = true;
                     break;
                 case 2U:    /* Salir */
@@ -369,13 +513,74 @@ void Screen_Exercise_OnButton(Menu_Handle_t *h, MenuButton_e btn)
         break;
 
     case EX_CALIBRAR:
+        /* Selector de 1 renglon -- NAVIGATE cicla Disparar/Modo/Salir. */
+        if (btn == BTN_NAVIGATE) {
+            h->selected     = (uint8_t)((h->selected + 1U) % EX_CAL_OPTS);
+            h->needs_redraw = true;
+
+        } else if (btn == BTN_ENTER) {
+            switch (h->selected) {
+                case 0U:    /* Disparar */
+                    laser_calibration_mode = true;
+                    h->sub_state    = (uint8_t)EX_CAL_DISPARO;
+                    h->needs_redraw = true;
+                    break;
+                case 1U:    /* Modo */
+                    h->sub_state    = (uint8_t)EX_MODO_SELECT;
+                    h->selected     = 0U;
+                    modo_offset     = 0U;
+                    h->needs_redraw = true;
+                    break;
+                case 2U:    /* Salir */
+                default:
+                    h->sub_state    = (uint8_t)EX_NO_BT;
+                    h->selected     = 1U;  /* vuelve apuntando a "Calibrar" */
+                    ex_offset       = 0U;
+                    h->needs_redraw = true;
+                    break;
+            }
+        }
+        break;
+
+    case EX_CAL_DISPARO:
         if (btn == BTN_ENTER) {
             laser_calibration_mode = false;
-            h->sub_state    = (uint8_t)EX_NO_BT;
+            h->sub_state    = (uint8_t)EX_CALIBRAR;
             h->selected     = 0U;
-            ex_offset       = 0U;
             h->needs_redraw = true;
         }
+        break;
+
+    case EX_MODO_SELECT:
+        if (btn == BTN_NAVIGATE) {
+            h->selected++;
+            if (h->selected >= EX_MODO_LIST_ITEMS) {
+                h->selected = 0U;
+                modo_offset = 0U;
+            } else if (h->selected >= modo_offset + EX_VISIBLE_ITEMS - 1U) {
+                modo_offset++;
+            }
+            h->needs_redraw = true;
+
+        } else if (btn == BTN_ENTER) {
+            if (h->selected == (uint8_t)AMBIENTE_TOTAL) {  /* Cancelar */
+                h->sub_state    = (uint8_t)EX_CALIBRAR;
+                h->selected     = 1U;  /* vuelve apuntando a "Modo" */
+                h->needs_redraw = true;
+            } else {
+                s_modo_recien_elegido = (AmbienteModo_e)h->selected;
+                AmbienteMux_SetModo(s_modo_recien_elegido);
+                h->sub_state    = (uint8_t)EX_MODO_SPLASH;
+                h->splash_tick  = HAL_GetTick();
+                h->needs_redraw = true;
+            }
+        }
+        break;
+
+    case EX_MODO_SPLASH:
+        /* No bloqueante -- Draw() la hace regresar sola a EX_CALIBRAR al
+         * pasar EX_MODO_SPLASH_MS; aqui no hay nada que hacer con los
+         * botones. */
         break;
 
     case EX_WAITING:

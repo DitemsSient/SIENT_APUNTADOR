@@ -28,6 +28,7 @@ extern const unsigned char bitmap_Icon_Wrench[];
 extern const unsigned char bitmap_Icon_Bluetooth[];
 extern const unsigned char bitmap_Icon_Key[];
 extern const unsigned char bitmap_Icon_Crosshair[];
+extern const unsigned char bitmap_Icon_Battery[];
 
 /* Exercise icons — 8×8 px */
 extern const unsigned char bitmap_Icon_User[];

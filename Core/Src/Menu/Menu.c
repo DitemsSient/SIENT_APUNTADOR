@@ -27,17 +27,19 @@ static const char *Menu_ScreenName(MenuScreen_e screen) {
         case SCREEN_BLUETOOTH:   return "BLUETOOTH";
         case SCREEN_PROGRAMMING: return "PROGRAMMING";
         case SCREEN_EXERCISE:    return "EXERCISE";
+        case SCREEN_BATTERY:     return "BATTERY";
         default:                 return "?";
     }
 }
 
 /* ========================  CONSTANTS  ==================================== */
 
-#define MAIN_MENU_COUNT     4U
+#define MAIN_MENU_COUNT     5U
 #define ICON_SIZE           16U
 
 static const char *main_menu_labels[MAIN_MENU_COUNT] = {
     "Test Hw",
+    "Bateria",
     "Bluetooth",
     "Programar",
     "Ejercicio"
@@ -45,6 +47,7 @@ static const char *main_menu_labels[MAIN_MENU_COUNT] = {
 
 static const MenuScreen_e main_menu_targets[MAIN_MENU_COUNT] = {
     SCREEN_TEST_HW,
+    SCREEN_BATTERY,
     SCREEN_BLUETOOTH,
     SCREEN_PROGRAMMING,
     SCREEN_EXERCISE
@@ -52,6 +55,7 @@ static const MenuScreen_e main_menu_targets[MAIN_MENU_COUNT] = {
 
 static const unsigned char *main_menu_icons[MAIN_MENU_COUNT] = {
     bitmap_Icon_Wrench,
+    bitmap_Icon_Battery,
     bitmap_Icon_Bluetooth,
     bitmap_Icon_Key,
     bitmap_Icon_Crosshair
@@ -225,6 +229,7 @@ void Menu_Update(Menu_Handle_t *h)
             case SCREEN_BLUETOOTH:   Screen_Bluetooth_OnButton(h, btn);  break;
             case SCREEN_PROGRAMMING: Screen_Programming_OnButton(h, btn); break;
             case SCREEN_EXERCISE:    Screen_Exercise_OnButton(h, btn);   break;
+            case SCREEN_BATTERY:     Screen_Battery_OnButton(h, btn);    break;
         }
     }
 
@@ -238,6 +243,7 @@ void Menu_Update(Menu_Handle_t *h)
             case SCREEN_BLUETOOTH:   Screen_Bluetooth_Draw(h);   break;
             case SCREEN_PROGRAMMING: Screen_Programming_Draw(h); break;
             case SCREEN_EXERCISE:    Screen_Exercise_Draw(h);    break;
+            case SCREEN_BATTERY:     Screen_Battery_Draw(h);     break;
         }
     }
 }

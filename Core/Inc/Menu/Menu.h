@@ -77,7 +77,8 @@ typedef enum {
     SCREEN_TEST_HW      = 1,
     SCREEN_BLUETOOTH     = 2,
     SCREEN_PROGRAMMING  = 3,
-    SCREEN_EXERCISE     = 4
+    SCREEN_EXERCISE     = 4,
+    SCREEN_BATTERY      = 5
 } MenuScreen_e;
 
 /* ========================  STRUCTURES  =================================== */
